@@ -46,7 +46,9 @@ class TestAttributionAndMetrics < Minitest::Test
     lines = ndjson.lines.map { |line| JSON.parse(line) }
     assert_equal 2, lines.size
     assert_equal "ord-1", lines[0]["orderId"]
+    assert_equal "12.34", lines[0]["value"]
     assert_equal "pay-2", lines[1]["paymentId"]
+    assert_nil lines[1]["value"]
 
     summary = SquareRb::Metrics.summarize([usd, jpy])
     assert_equal 2, summary[:count]

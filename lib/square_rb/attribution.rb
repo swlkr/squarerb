@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require "bigdecimal"
 require "json"
 
 module SquareRb
@@ -10,7 +11,8 @@ module SquareRb
       lines = []
       purchases.each do |purchase|
         record = purchase.to_attribution_record(advertiser_id: advertiser_id, merchant_id: merchant_id)
-        line = JSON.generate(record)
+        serialized = record.transform_values { |value| value.is_a?(BigDecimal) ? value.to_s("F") : value }
+        line = JSON.generate(serialized)
         if io
           io.puts(line)
         else
