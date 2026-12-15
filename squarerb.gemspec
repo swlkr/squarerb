@@ -12,14 +12,13 @@ Gem::Specification.new do |spec|
   spec.license       = "MIT"
   spec.required_ruby_version = ">= 3.0.0"
 
-  spec.metadata["homepage_uri"] = spec.homepage
   spec.metadata["source_code_uri"] = spec.homepage
   spec.metadata["rubygems_mfa_required"] = "true"
 
   spec.files         = Dir["lib/**/*.rb", "README.md", "LICENSE.md"]
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "bigdecimal"
+  spec.add_dependency "bigdecimal", ">= 3.0", "< 5.0"
 
   spec.add_development_dependency "minitest", ">= 5.0", "< 7.0"
   spec.add_development_dependency "rake", "~> 13.0"
