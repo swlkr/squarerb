@@ -1,13 +1,13 @@
 # SquareRb
 
-A zero-dependency Ruby client for Square OAuth2, the Square v2 API (Locations, Payments, Orders), split-tender purchase reconciliation, and metrics/attribution export.
+A lightweight Ruby client for Square OAuth2, the Square v2 API (Locations, Payments, Orders), split-tender purchase reconciliation, and metrics/attribution export.
 
 ## Installation
 
 Add this line to your application's Gemfile:
 
 ```ruby
-gem "squarerb", "0.1.0"
+gem "squarerb", "~> 0.1.0"
 ```
 
 And then execute:
@@ -64,13 +64,14 @@ client = SquareRb::Client.new(token.access_token)
 locations = client.active_locations(merchant_id: token.merchant_id)
 
 # Cursor-based pagination
-page = client.payments_page(location_id: locations.first["id"], begin_time: 7.days.ago)
+since = Time.now.utc - 7 * 86_400
+page = client.payments_page(location_id: locations.first["id"], begin_time: since)
 page[:payments]
 page[:cursor]
 page[:has_more]
 
 # Iterate all payments across pages
-client.each_payment(location_id: locations.first["id"], begin_time: 7.days.ago) do |payment|
+client.each_payment(location_id: locations.first["id"], begin_time: since) do |payment|
   puts payment["id"]
 end
 
