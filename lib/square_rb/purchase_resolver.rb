@@ -10,6 +10,8 @@ module SquareRb
 
     def initialize(client)
       @client = client
+      @orders_cache = {}
+      @payments_cache = {}
       @customers_cache = {}
     end
 
@@ -17,7 +19,7 @@ module SquareRb
       return nil unless payment.fetch("status") == "COMPLETED"
 
       order_id = present_string(payment["order_id"])
-      order = order_id ? client.order(order_id) : nil
+      order = order_id ? fetch_order(order_id) : nil
       payments = order ? paid_order_tenders(order, payment) : [payment]
       return nil if payments.empty?
 
@@ -52,22 +54,74 @@ module SquareRb
       window_start = compute_window_start(created_time, updated_since, checkpoint, overlap)
       return false if window_start >= finish_time
 
-      client.each_payment(
+      client.each_payment_page(
         location_id: location_id,
         begin_time: created_time,
         updated_at_begin_time: window_start,
         updated_at_end_time: finish_time,
         sort_field: "UPDATED_AT",
         sort_order: "ASC"
-      ) do |payment|
-        purchase = resolve(payment)
-        yield purchase if purchase
+      ) do |page_payments|
+        preload_page(page_payments, location_id: location_id)
+        page_payments.each do |payment|
+          purchase = resolve(payment)
+          yield purchase if purchase
+        end
       end
 
       true
     end
 
     private
+
+    def preload_page(page_payments, location_id:)
+      completed = page_payments.select { |payment| payment["status"] == "COMPLETED" }
+      completed.each { |payment| @payments_cache[payment["id"]] = payment if payment["id"] }
+
+      order_ids = completed.filter_map { |payment| present_string(payment["order_id"]) }.uniq
+                           .reject { |id| @orders_cache.key?(id) }
+      if order_ids.any?
+        fetched_orders = client.batch_retrieve_orders(order_ids, location_id: location_id)
+        order_ids.each { |id| @orders_cache[id] = fetched_orders[id] }
+      end
+
+      customer_ids = completed.filter_map do |payment|
+        order = @orders_cache[present_string(payment["order_id"])]
+        next unless needs_customer_lookup?(payment, order)
+
+        present_string(payment["customer_id"]) || present_string(order && order["customer_id"])
+      end.uniq.reject { |id| @customers_cache.key?(id) }
+      return if customer_ids.empty?
+
+      fetched_customers = client.bulk_retrieve_customers(customer_ids)
+      customer_ids.each { |id| @customers_cache[id] = fetched_customers[id] }
+    rescue APIError => e
+      raise unless [403, 404].include?(e.status)
+
+      customer_ids&.each { |id| @customers_cache[id] = nil }
+    end
+
+    def needs_customer_lookup?(payment, order)
+      recipients = order_recipients(order)
+      has_email = present_string(payment["buyer_email_address"]) ||
+                  recipients.any? { |r| present_string(r["email_address"]) }
+      has_address = recipients.any? { |r| normalize_address(r["address"]) } ||
+                    normalize_address(payment["shipping_address"]) ||
+                    normalize_address(payment["billing_address"])
+      !has_email || !has_address
+    end
+
+    def fetch_order(order_id)
+      return @orders_cache[order_id] if @orders_cache.key?(order_id)
+
+      @orders_cache[order_id] = client.order(order_id)
+    end
+
+    def fetch_payment(payment_id)
+      return @payments_cache[payment_id] if @payments_cache.key?(payment_id)
+
+      @payments_cache[payment_id] = client.payment(payment_id)
+    end
 
     def paid_order_tenders(order, payment)
       paid = order["state"] == "COMPLETED" ||
@@ -81,7 +135,7 @@ module SquareRb
 
       payment_id = payment.fetch("id")
       (ids | [payment_id]).filter_map do |id|
-        part = id == payment_id ? payment : client.payment(id)
+        part = id == payment_id ? payment : fetch_payment(id)
         part if part.fetch("status") == "COMPLETED"
       end
     end

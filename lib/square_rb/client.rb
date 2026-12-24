@@ -62,14 +62,14 @@ module SquareRb
       }
     end
 
-    def each_payment(location_id: nil, begin_time: nil, end_time: nil,
-                     updated_at_begin_time: nil, updated_at_end_time: nil,
-                     sort_field: "UPDATED_AT", sort_order: "ASC", limit: nil, **extra, &block)
-      return enum_for(:each_payment, location_id: location_id, begin_time: begin_time,
-                                     end_time: end_time, updated_at_begin_time: updated_at_begin_time,
-                                     updated_at_end_time: updated_at_end_time,
-                                     sort_field: sort_field, sort_order: sort_order,
-                                     limit: limit, **extra) unless block_given?
+    def each_payment_page(location_id: nil, begin_time: nil, end_time: nil,
+                          updated_at_begin_time: nil, updated_at_end_time: nil,
+                          sort_field: "UPDATED_AT", sort_order: "ASC", limit: nil, **extra, &block)
+      return enum_for(:each_payment_page, location_id: location_id, begin_time: begin_time,
+                                          end_time: end_time, updated_at_begin_time: updated_at_begin_time,
+                                          updated_at_end_time: updated_at_end_time,
+                                          sort_field: sort_field, sort_order: sort_order,
+                                          limit: limit, **extra) unless block_given?
 
       cursor = nil
       seen_cursors = {}
@@ -87,7 +87,7 @@ module SquareRb
           limit: limit,
           **extra
         )
-        page[:payments].each(&block)
+        yield page[:payments]
 
         next_cursor = page[:cursor]
         break unless page[:has_more] && next_cursor && !seen_cursors[next_cursor]
@@ -95,6 +95,28 @@ module SquareRb
         seen_cursors[next_cursor] = true
         cursor = next_cursor
       end
+    end
+
+    def each_payment(location_id: nil, begin_time: nil, end_time: nil,
+                     updated_at_begin_time: nil, updated_at_end_time: nil,
+                     sort_field: "UPDATED_AT", sort_order: "ASC", limit: nil, **extra, &block)
+      return enum_for(:each_payment, location_id: location_id, begin_time: begin_time,
+                                     end_time: end_time, updated_at_begin_time: updated_at_begin_time,
+                                     updated_at_end_time: updated_at_end_time,
+                                     sort_field: sort_field, sort_order: sort_order,
+                                     limit: limit, **extra) unless block_given?
+
+      each_payment_page(
+        location_id: location_id,
+        begin_time: begin_time,
+        end_time: end_time,
+        updated_at_begin_time: updated_at_begin_time,
+        updated_at_end_time: updated_at_end_time,
+        sort_field: sort_field,
+        sort_order: sort_order,
+        limit: limit,
+        **extra
+      ) { |items| items.each(&block) }
     end
 
     def payments(pages: nil, **params)
@@ -126,6 +148,20 @@ module SquareRb
 
     def order(id)
       get("orders/#{ERB::Util.url_encode(id.to_s)}").fetch("order")
+    end
+
+    def batch_retrieve_orders(ids, location_id: nil)
+      unique_ids = Array(ids).map(&:to_s).map(&:strip).reject(&:empty?).uniq
+      return {} if unique_ids.empty?
+
+      unique_ids.each_slice(100).each_with_object({}) do |batch, result|
+        payload = { order_ids: batch, location_id: location_id }.compact
+        orders = post("orders/batch-retrieve", payload).fetch("orders", [])
+        orders.each do |order_data|
+          order_id = order_data["id"] if order_data.is_a?(Hash)
+          result[order_id] = order_data if order_id
+        end
+      end
     end
 
     def customer(id)

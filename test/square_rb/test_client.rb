@@ -125,6 +125,22 @@ class TestClient < Minitest::Test
     end
   end
 
+  def test_batch_retrieve_orders
+    handler = lambda do |req|
+      assert_equal "POST", req[:method]
+      assert_equal "/v2/orders/batch-retrieve", req[:path]
+      body = JSON.parse(req[:body])
+      assert_equal %w[ord-1 ord-2], body["order_ids"]
+      assert_equal "loc-1", body["location_id"]
+      json_response(orders: [{ id: "ord-1", state: "COMPLETED" }, { id: "ord-2", state: "COMPLETED" }])
+    end
+
+    with_http_stub(handler) do
+      orders = SquareRb::Client.new("tok").batch_retrieve_orders(["ord-1", "ord-2", "ord-1"], location_id: "loc-1")
+      assert_equal %w[ord-1 ord-2], orders.keys.sort
+    end
+  end
+
   def test_retries_on_429_and_5xx_then_succeeds
     SquareRb.configuration.retry_delay = 0
     attempts = 0

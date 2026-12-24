@@ -206,4 +206,41 @@ class TestPurchaseResolver < Minitest::Test
       assert_nil purchase.address
     end
   end
+
+  def test_each_purchase_batches_orders_and_customers_per_page
+    p1 = payment("pay-1", 1000, order_id: "ord-1").merge("customer_id" => "cust-1")
+    p2 = payment("pay-2", 2000, order_id: "ord-2").merge("customer_id" => "cust-2")
+
+    paths = []
+    handler = lambda do |req|
+      paths << req[:path].split("?").first
+      case paths.last
+      when "/v2/payments"
+        json_response(payments: [p1, p2])
+      when "/v2/orders/batch-retrieve"
+        json_response(orders: [
+          { id: "ord-1", state: "COMPLETED", tenders: [{ id: "pay-1" }] },
+          { id: "ord-2", state: "COMPLETED", tenders: [{ id: "pay-2" }] }
+        ])
+      when "/v2/customers/bulk-retrieve"
+        json_response(responses: {
+          "cust-1" => { customer: { id: "cust-1", email_address: "one@example.com" } },
+          "cust-2" => { customer: { id: "cust-2", email_address: "two@example.com" } }
+        })
+      else
+        raise "Unexpected N+1 call: #{req[:path]}"
+      end
+    end
+
+    with_http_stub(handler) do
+      purchases = SquareRb::Client.new("tok").each_purchase(
+        location_id: "loc-1",
+        created_since: Time.utc(2026, 11, 29),
+        finish: Time.utc(2026, 12, 1)
+      ).to_a
+
+      assert_equal %w[/v2/payments /v2/orders/batch-retrieve /v2/customers/bulk-retrieve], paths
+      assert_equal %w[one@example.com two@example.com], purchases.map(&:email)
+    end
+  end
 end
