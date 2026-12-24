@@ -7,7 +7,7 @@ A lightweight Ruby client for Square OAuth2, the Square v2 API (Locations, Payme
 Add this line to your application's Gemfile:
 
 ```ruby
-gem "squarerb", "~> 0.1.0"
+gem "squarerb", "~> 0.2.0"
 ```
 
 And then execute:
