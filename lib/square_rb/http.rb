@@ -20,20 +20,45 @@ module SquareRb
       EOFError
     ].freeze
 
+    RETRYABLE_STATUSES = [429, 500, 502, 503, 504].freeze
+
     module_function
 
-    def request(method:, uri:, headers: {}, body: nil, open_timeout: 10, read_timeout: 30)
+    def request(method:, uri:, headers: {}, body: nil, open_timeout: 10, read_timeout: 30,
+                max_retries: SquareRb.configuration.max_retries,
+                retry_delay: SquareRb.configuration.retry_delay)
       req = build_request(method, uri, headers, body)
+      attempt = 0
 
-      http = Net::HTTP.new(uri.host, uri.port)
-      http.use_ssl = (uri.scheme == "https")
-      http.open_timeout = open_timeout
-      http.read_timeout = read_timeout
+      loop do
+        http = Net::HTTP.new(uri.host, uri.port)
+        http.use_ssl = (uri.scheme == "https")
+        http.open_timeout = open_timeout
+        http.read_timeout = read_timeout
 
-      response = http.request(req)
-      parse_response(response)
+        response = http.request(req)
+        status = response.code.to_i
+        if RETRYABLE_STATUSES.include?(status) && attempt < max_retries.to_i
+          sleep_duration = backoff_delay(response, attempt, retry_delay)
+          Kernel.sleep(sleep_duration) if sleep_duration.positive?
+          attempt += 1
+          next
+        end
+
+        return parse_response(response)
+      end
     rescue *NETWORK_ERRORS => e
       raise NetworkError, "Could not reach Square: #{e.message}"
+    end
+
+    def backoff_delay(response, attempt, base_delay)
+      retry_after = response["Retry-After"]
+      if retry_after && !retry_after.to_s.strip.empty?
+        seconds = Float(retry_after, exception: false)
+        return seconds if seconds && seconds >= 0
+      end
+
+      base_delay.to_f * (2**attempt)
     end
 
     def build_request(method, uri, headers, body)

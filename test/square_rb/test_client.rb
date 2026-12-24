@@ -124,4 +124,42 @@ class TestClient < Minitest::Test
       assert_equal "NOT_FOUND", err.errors.first["code"]
     end
   end
+
+  def test_retries_on_429_and_5xx_then_succeeds
+    SquareRb.configuration.retry_delay = 0
+    attempts = 0
+    handler = lambda do |_req|
+      attempts += 1
+      if attempts == 1
+        json_response({ errors: [{ code: "RATE_LIMITED" }] }, code: "429", message: "Too Many Requests",
+                                                              headers: { "Retry-After" => "0" })
+      elsif attempts == 2
+        json_response({ message: "Unavailable" }, code: "503", message: "Service Unavailable")
+      else
+        json_response(locations: [{ id: "loc-1", status: "ACTIVE" }])
+      end
+    end
+
+    with_http_stub(handler) do
+      locations = SquareRb::Client.new("tok").locations
+      assert_equal 3, attempts
+      assert_equal ["loc-1"], locations.map { |l| l["id"] }
+    end
+  end
+
+  def test_raises_after_exhausting_retries
+    SquareRb.configuration.max_retries = 2
+    SquareRb.configuration.retry_delay = 0
+    attempts = 0
+    handler = lambda do |_req|
+      attempts += 1
+      json_response({ message: "Rate limited" }, code: "429", message: "Too Many Requests")
+    end
+
+    with_http_stub(handler) do
+      err = assert_raises(SquareRb::APIError) { SquareRb::Client.new("tok").locations }
+      assert_equal 429, err.status
+      assert_equal 3, attempts
+    end
+  end
 end

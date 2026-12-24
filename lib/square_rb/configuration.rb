@@ -9,7 +9,7 @@ module SquareRb
     DEFAULT_SCOPES = %w[MERCHANT_PROFILE_READ ORDERS_READ PAYMENTS_READ CUSTOMERS_READ].freeze
 
     attr_writer :application_id, :application_secret, :redirect_uri, :host
-    attr_accessor :api_version, :scopes, :open_timeout, :read_timeout
+    attr_accessor :api_version, :scopes, :open_timeout, :read_timeout, :max_retries, :retry_delay
 
     def initialize
       @application_id = nil
@@ -20,6 +20,8 @@ module SquareRb
       @scopes = DEFAULT_SCOPES.dup
       @open_timeout = 10
       @read_timeout = 30
+      @max_retries = 3
+      @retry_delay = 1.0
     end
 
     def application_id
